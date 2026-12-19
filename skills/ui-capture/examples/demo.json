@@ -1,0 +1,24 @@
+{
+  "url": "data:text/html;charset=utf-8,<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>narrate demo</title><style>*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,rgb(238,242,255),rgb(250,245,255));font:16px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans',sans-serif;color:rgb(15,23,42)}.card{width:min(440px,calc(100vw - 48px));background:white;border-radius:20px;padding:32px;box-shadow:0 20px 50px -20px rgba(30,41,59,.25)}h1{margin:0 0 4px;font-size:22px}.sub{margin:0 0 24px;color:rgb(100,116,139);font-size:14px}button{display:block;width:100%25;border:0;border-radius:12px;padding:14px 16px;font:inherit;font-size:15px;font-weight:600;line-height:1;color:white;background:rgb(79,70,229)}form{display:grid;gap:8px}label{font-size:13px;font-weight:600;color:rgb(51,65,85)}input{border:1px solid rgb(203,213,225);border-radius:12px;padding:12px 14px;font:inherit;outline:none}input:focus{border-color:rgb(99,102,241);box-shadow:0 0 0 4px rgba(99,102,241,.18)}.out:empty{display:none}.out{margin:20px 0 0;padding:12px 14px;border-radius:12px;background:rgb(236,253,245);color:rgb(4,120,87);font-weight:600;font-size:14px}</style><main class='card'><h1>Contact</h1><p class='sub'>Send a test message</p><button id='btn'>Open form</button><form id='form' hidden onsubmit=\"event.preventDefault();document.getElementById('out').textContent='✓ '+this.name.value+' submitted'\"><label for='name'>Name</label><input id='name' name='name' placeholder='Example' autocomplete='off'></form><p id='out' class='out'></p></main><script>btn.onclick=()=>{form.hidden=false;btn.hidden=true}</script>",
+  "viewport": [1280, 720],
+  "session": "narrate-demo",
+  "speaker": null,
+  "speed": 1.1,
+  "show": {"pointer": true, "keys": true, "zoom": true, "captions": true, "voice": true},
+  "scenes": [
+    {
+      "say": "Open the form.",
+      "caption": "Open the form",
+      "do": [["zoom", "#btn"], ["click", "#btn"]]
+    },
+    {
+      "say": "Enter a name and press Enter.",
+      "caption": "Enter a name",
+      "do": [["zoom", "#form"], ["click", "#name"], ["keyboard", "type", "Demo"], ["press", "Enter"]]
+    },
+    {
+      "say": "Check the confirmation.",
+      "do": [["zoom", "#out"], ["wait", "1000"], ["zoom", "out"]]
+    }
+  ]
+}

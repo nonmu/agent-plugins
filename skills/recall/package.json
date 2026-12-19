@@ -1,0 +1,11 @@
+{
+  "name": "recall",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "recall": "scripts/recall.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

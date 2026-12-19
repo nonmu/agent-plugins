@@ -1,0 +1,14 @@
+{
+  "name": "nonmu",
+  "owner": {
+    "name": "nonmu"
+  },
+  "description": "Plugins nonmu uses for everyday work with coding agents.",
+  "plugins": [
+    {
+      "name": "nonmu",
+      "source": "./",
+      "description": "The plugin nonmu uses for everyday work with Claude Code, Codex, and other coding agents."
+    }
+  ]
+}

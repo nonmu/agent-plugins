@@ -1,0 +1,9 @@
+{
+  "name": "nonmu",
+  "hooks": "./hooks/claude.json",
+  "description": "The plugin nonmu uses for everyday work with Claude Code, Codex, and other coding agents.",
+  "author": {
+    "name": "nonmu"
+  },
+  "repository": "https://github.com/nonmu/agent-plugins"
+}
