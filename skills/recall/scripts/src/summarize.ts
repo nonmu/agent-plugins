@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { canAutoSummarize } from './auto-summary.ts';
 import { parseSummary, saveSummary, type Summary } from './knowledge.ts';
 
 export type SummaryInput = {
@@ -157,8 +158,18 @@ function buildInput(db: DatabaseSync, sessionId: string): SummaryInput & { messa
   };
 }
 
+function automaticInput(db: DatabaseSync, id: string, cwd: string) {
+  db.exec('BEGIN');
+  try {
+    if (canAutoSummarize(db, id, cwd)) return buildInput(db, id);
+  } finally {
+    db.exec('ROLLBACK');
+  }
+}
+
 export type SummarizeOptions = {
   sessionId?: string;
+  autoCwd?: string;
   limit?: number;
   force?: boolean;
   dryRun?: boolean;
@@ -178,9 +189,9 @@ export type SummarizeResult = {
 export async function summarizeSessions(
   db: DatabaseSync,
   summarizer: Summarizer,
-  { sessionId, limit = 10, force = false, dryRun = false, onFailure }: SummarizeOptions = {},
+  { sessionId, autoCwd, limit = 10, force = false, dryRun = false, onFailure }: SummarizeOptions = {},
 ): Promise<SummarizeResult> {
-  if (sessionId !== undefined && !sessionId.trim()) throw new Error('Missing session ID');
+  if ((autoCwd !== undefined || sessionId !== undefined) && !sessionId?.trim()) throw new Error('Missing session ID');
   const startedAt = performance.now();
   const result: SummarizeResult = {
     summarized: 0,
@@ -204,7 +215,9 @@ export async function summarizeSessions(
 
   for (const id of targets) {
     try {
-      const { messageCount, ...input } = buildInput(db, id);
+      const prepared = autoCwd === undefined ? buildInput(db, id) : automaticInput(db, id, autoCwd);
+      if (!prepared) continue;
+      const { messageCount, ...input } = prepared;
       const output = await summarizer(input);
       saveSummary(db, id, parseSummary(output.summary), {
         sourceMessageCount: messageCount,

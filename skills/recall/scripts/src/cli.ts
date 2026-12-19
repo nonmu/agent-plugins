@@ -56,6 +56,7 @@ function parseCliArgs() {
         subagents: { type: 'boolean', default: false },
         'no-subagents': { type: 'boolean', default: false },
         session: { type: 'string' },
+        'auto-cwd': { type: 'string' },
         model: { type: 'string' },
         force: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
@@ -75,7 +76,7 @@ const options = new Map<string, string[]>([
   ['decisions', ['repo', 'agent', 'since', 'limit']],
   ['show', ['subagents', 'limit', 'offset']],
   ['list', ['repo', 'agent', 'since', 'limit']],
-  ['summarize', ['session', 'limit', 'force', 'dry-run', 'summarizer', 'model']],
+  ['summarize', ['session', 'auto-cwd', 'limit', 'force', 'dry-run', 'summarizer', 'model']],
   ['stats', []],
 ]);
 
@@ -229,7 +230,10 @@ function pickSummarizer(): Summarizer {
 
 async function runSummarize(): Promise<void> {
   const db = openDb(dbPath, { create: false });
-  const result = await summarizeSessions(db, pickSummarizer(), {
+  const autoCwd = values['auto-cwd'];
+  if (autoCwd !== undefined && !values.session) throw new UsageError('--auto-cwd requires --session');
+  const result = await summarizeSessions(db, autoCwd ? input => pickSummarizer()(input) : pickSummarizer(), {
+    autoCwd,
     sessionId: values.session,
     limit: parseCount('limit', values.limit) ?? 10,
     force: values.force,

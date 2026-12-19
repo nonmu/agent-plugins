@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 const MAX_LOG_BYTES = 1024 * 1024;
 const autoImport = process.env['RECALL_AUTO_IMPORT'] === '1';
@@ -15,12 +15,15 @@ function main(): void {
     if (!sessionId?.trim()) return;
     const cli = join(import.meta.dirname, 'recall.ts');
     console.log('==', new Date().toISOString(), sessionId);
-    if (autoImport) spawnSync(process.execPath, [cli, 'import'], { stdio: 'inherit' });
-    if (autoSummarize) spawnSync(process.execPath, [cli, 'summarize', '--session', sessionId], { stdio: 'inherit' });
+    if (autoImport && spawnSync(process.execPath, [cli, 'import'], { stdio: 'inherit' }).status !== 0) return;
+    const cwd = process.argv[4];
+    if (autoSummarize && cwd && isAbsolute(cwd)) {
+      spawnSync(process.execPath, [cli, 'summarize', '--session', sessionId, '--auto-cwd', cwd], { stdio: 'inherit' });
+    }
     return;
   }
 
-  const { session_id: sessionId } = JSON.parse(readFileSync(0, 'utf8')) as { session_id?: unknown };
+  const { session_id: sessionId, cwd } = JSON.parse(readFileSync(0, 'utf8')) as { session_id?: unknown; cwd?: unknown };
   if (typeof sessionId !== 'string' || !sessionId.trim()) return;
 
   const configDir = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude');
@@ -29,7 +32,8 @@ function main(): void {
   rotate(logPath);
   const log = openSync(logPath, 'a', 0o600);
   try {
-    const job = spawn(process.execPath, [import.meta.filename, '--worker', sessionId], {
+    const directory = typeof cwd === 'string' && !cwd.includes('\0') ? cwd : '';
+    const job = spawn(process.execPath, [import.meta.filename, '--worker', sessionId, directory], {
       detached: true,
       stdio: ['ignore', log, log],
     });

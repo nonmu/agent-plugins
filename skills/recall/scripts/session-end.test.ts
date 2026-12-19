@@ -21,7 +21,7 @@ function sandbox({ delay = 0, exitCode = 0 } = {}) {
     console.log('output of', process.argv[2]);
     process.exitCode = ${exitCode};
   `);
-  function run(env: Record<string, string>, input = '{"session_id":"abc-123"}', entry = hook) {
+  function run(env: Record<string, string>, input = '{"session_id":"abc-123","cwd":"/workspace"}', entry = hook) {
     const result = spawnSync(process.execPath, [entry], {
       input, encoding: 'utf8', timeout: 10_000,
       env: { HOME: dir, PATH: dir, RECALL_HOOK_LOG: log, ...env },
@@ -56,7 +56,7 @@ describe('session-end hook', () => {
     const { log, run, recorded } = sandbox();
     run(both);
     await waitFor(() => readFileSync(log, 'utf8').includes('output of summarize'));
-    assert.deepEqual(recorded(), [['import'], ['summarize', '--session', 'abc-123']]);
+    assert.deepEqual(recorded(), [['import'], ['summarize', '--session', 'abc-123', '--auto-cwd', '/workspace']]);
     assert.match(readFileSync(log, 'utf8'), /abc-123/);
   });
 
@@ -74,7 +74,7 @@ describe('session-end hook', () => {
   it('runs only the selected step', async () => {
     for (const [env, expected] of [
       [{ RECALL_AUTO_IMPORT: '1' }, ['import']],
-      [{ RECALL_AUTO_SUMMARIZE: '1' }, ['summarize', '--session', 'abc-123']],
+      [{ RECALL_AUTO_SUMMARIZE: '1' }, ['summarize', '--session', 'abc-123', '--auto-cwd', '/workspace']],
     ] as const) {
       const { run, recorded } = sandbox();
       run(env);
@@ -93,11 +93,14 @@ describe('session-end hook', () => {
     await waitFor(() => recorded().length === 1);
   });
 
-  it('still tries to summarize after an import error when both are enabled', async () => {
-    const { run, recorded } = sandbox({ exitCode: 1 });
-    run(both);
-    await waitFor(() => recorded().length === 2);
-    assert.equal(recorded()[1][0], 'summarize');
+  it('skips automatic summary if import failed or the hook lacks a working directory', async () => {
+    for (const [exitCode, input] of [[1, undefined], [0, '{"session_id":"abc"}']] as const) {
+      const { run, recorded } = sandbox({ exitCode });
+      run(both, input);
+      await waitFor(() => recorded().length === 1);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      assert.deepEqual(recorded(), [['import']]);
+    }
   });
 
   it('ends quietly on unusable input or a recursive call', () => {
@@ -111,9 +114,9 @@ describe('session-end hook', () => {
     const { dir, run, recorded } = sandbox();
     const marker = join(dir, 'pwned');
     const id = 'x"; touch ' + marker + '; "';
-    run(both, JSON.stringify({ session_id: id }));
+    run(both, JSON.stringify({ session_id: id, cwd: '/workspace' }));
     await waitFor(() => recorded().length === 2);
-    assert.deepEqual(recorded()[1], ['summarize', '--session', id]);
+    assert.deepEqual(recorded()[1], ['summarize', '--session', id, '--auto-cwd', '/workspace']);
     assert.equal(existsSync(marker), false);
   });
 
