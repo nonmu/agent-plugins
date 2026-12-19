@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { claudeSummarizer } from './claude-summarizer.ts';
 import { codexSummarizer } from './codex-summarizer.ts';
+import { scopeDatabase } from './workspace.ts';
 import { openDb } from './db.ts';
 import { importLogs, type ImportTarget } from './importer.ts';
 import { searchDecisions, searchSummaries, type DecisionHit } from './knowledge.ts';
@@ -24,6 +25,7 @@ Usage:
   recall decisions [query...] [--repo <name>] [--agent <name>] [--since <when>] [--limit <n>] [--json]
 
 Options:
+  --workspace <name>   Read a named workspace with a matching grant (search, decisions, list, show)
   --db <path>          DB file (env RECALL_DB, default $XDG_DATA_HOME/recall/recall.db or ~/.local/share/recall/recall.db)
   --agent <name>       claude or codex. Default: all
   --dir <path>         Log directory to import instead of the agent's default. Needs --agent
@@ -45,6 +47,7 @@ function parseCliArgs() {
       allowPositionals: true,
       tokens: true,
       options: {
+        workspace: { type: 'string' },
         db: { type: 'string' },
         agent: { type: 'string' },
         dir: { type: 'string' },
@@ -72,10 +75,10 @@ function parseCliArgs() {
 
 const options = new Map<string, string[]>([
   ['import', ['agent', 'dir']],
-  ['search', ['repo', 'agent', 'since', 'limit', 'no-subagents']],
-  ['decisions', ['repo', 'agent', 'since', 'limit']],
-  ['show', ['subagents', 'limit', 'offset']],
-  ['list', ['repo', 'agent', 'since', 'limit']],
+  ['search', ['workspace', 'repo', 'agent', 'since', 'limit', 'no-subagents']],
+  ['decisions', ['workspace', 'repo', 'agent', 'since', 'limit']],
+  ['show', ['workspace', 'subagents', 'limit', 'offset']],
+  ['list', ['workspace', 'repo', 'agent', 'since', 'limit']],
   ['summarize', ['session', 'auto-cwd', 'limit', 'force', 'dry-run', 'summarizer', 'model']],
   ['stats', []],
 ]);
@@ -121,6 +124,16 @@ async function run(): Promise<void> {
   }
 }
 
+function scopedDb() {
+  const db = openDb(dbPath, { create: false });
+  if (command !== 'summarize') db.exec('BEGIN');
+  const access = scopeDatabase(db, values.workspace);
+  if (access === 'summaries' && command !== 'search' && command !== 'decisions') {
+    throw new Error('Grant permits summaries and decisions only');
+  }
+  return { db, access };
+}
+
 async function runImport(): Promise<void> {
   const targets = importTargets();
   const db = openDb(dbPath, { create: true });
@@ -139,7 +152,7 @@ async function runImport(): Promise<void> {
 
 function runSearch(): void {
   if (rest.length === 0) throw new UsageError('search needs a query');
-  const db = openDb(dbPath, { create: false });
+  const { db, access } = scopedDb();
   const query = rest.join(' ');
   const filter = {
     repo: values.repo,
@@ -149,7 +162,10 @@ function runSearch(): void {
   };
   const decisions = searchDecisions(db, query, filter);
   const summaries = searchSummaries(db, query, filter);
-  const messages = search(db, query, { ...filter, includeSubagents: !values['no-subagents'] });
+  if (access === 'summaries') {
+    for (const hit of [...decisions, ...summaries]) hit.title = null;
+  }
+  const messages = access === 'summaries' ? [] : search(db, query, { ...filter, includeSubagents: !values['no-subagents'] });
   if (values.json) return printJson({ decisions, summaries, messages });
 
   if (decisions.length + summaries.length + messages.length === 0) console.log('no matches');
@@ -169,13 +185,16 @@ function runSearch(): void {
 }
 
 function runDecisions(): void {
-  const db = openDb(dbPath, { create: false });
+  const { db, access } = scopedDb();
   const hits = searchDecisions(db, rest.join(' '), {
     repo: values.repo,
     agent: agentOption(),
     since: parseSince(values.since),
     limit: parseCount('limit', values.limit) ?? 20,
   });
+  if (access === 'summaries') {
+    for (const hit of hits) hit.title = null;
+  }
   if (values.json) return printJson(hits);
   if (hits.length === 0) console.log('no matches');
   hits.forEach(printDecision);
@@ -229,7 +248,7 @@ function pickSummarizer(): Summarizer {
 }
 
 async function runSummarize(): Promise<void> {
-  const db = openDb(dbPath, { create: false });
+  const { db } = scopedDb();
   const autoCwd = values['auto-cwd'];
   if (autoCwd !== undefined && !values.session) throw new UsageError('--auto-cwd requires --session');
   const result = await summarizeSessions(db, autoCwd ? input => pickSummarizer()(input) : pickSummarizer(), {
@@ -250,7 +269,7 @@ async function runSummarize(): Promise<void> {
 }
 
 function runList(): void {
-  const db = openDb(dbPath, { create: false });
+  const { db } = scopedDb();
   const sessions = listSessions(db, {
     repo: values.repo,
     agent: agentOption(),
@@ -268,7 +287,7 @@ function runList(): void {
 function runShow(): void {
   const id = rest[0];
   if (!id) throw new UsageError('show needs a session id');
-  const db = openDb(dbPath, { create: false });
+  const { db } = scopedDb();
   const session = showSession(db, id, {
     includeSubagents: values.subagents,
     limit: parseCount('limit', values.limit),
@@ -307,19 +326,15 @@ function printSummary(summary: NonNullable<ReturnType<typeof showSession>>['summ
 }
 
 function runStats(): void {
-  const stats = getStats(openDb(dbPath, { create: false }), dbPath);
+  const stats = getStats(scopedDb().db);
   if (values.json) return printJson(stats);
-  const { messages, files } = stats;
-  const mib = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-  const ratio = files.source_bytes > 0 ? ((stats.db_bytes / files.source_bytes) * 100).toFixed(1) : '-';
+  const { messages } = stats;
   console.log(
     `schema: v${stats.schema_version}\n` +
       `sessions: ${stats.sessions} (repos: ${stats.repos})\n` +
       `messages: ${messages.total} (user ${messages.user}, assistant ${messages.assistant}, tool ${messages.tool}; subagent ${messages.subagent})\n` +
       `pr links: ${stats.pr_links}, issue refs: ${stats.issue_refs}\n` +
-      `summaries: ${stats.summaries.sessions}, decisions: ${stats.summaries.decisions}, api-equivalent cost: $${stats.summaries.cost_usd.toFixed(4)}\n` +
-      `files: ${files.imported}, bad lines: ${files.bad_lines}, last import: ${files.last_import ?? '-'}\n` +
-      `db: ${mib(stats.db_bytes)} / source ${mib(files.source_bytes)} (${ratio}%)`,
+      `summaries: ${stats.summaries.sessions}, decisions: ${stats.summaries.decisions}, api-equivalent cost: $${stats.summaries.cost_usd.toFixed(4)}`,
   );
 }
 

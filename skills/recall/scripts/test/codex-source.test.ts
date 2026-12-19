@@ -208,9 +208,10 @@ describe('importing Codex logs', () => {
   it('can be filtered by agent through the CLI', () => {
     const { projects, dbPath } = setup();
     ordinal = 0;
-    writeJsonl(projects, 'rollout.jsonl', [meta(), message('user', 'コーデックスの発言')]);
+    execFileSync('git', ['init', '-q', projects]);
+    writeJsonl(projects, 'rollout.jsonl', [meta(SESSION, { cwd: projects }), message('user', 'コーデックスの発言')]);
     const cli = join(import.meta.dirname, '..', 'recall.ts');
-    const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args, '--db', dbPath, '--json'], { encoding: 'utf8' });
+    const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args, '--db', dbPath, '--json'], { cwd: projects, encoding: 'utf8', env: { HOME: projects, PATH: process.env['PATH'] } });
     run('import', '--agent', 'codex', '--dir', projects);
     assert.equal(JSON.parse(run('list', '--agent', 'codex')).length, 1);
     assert.equal(JSON.parse(run('list', '--agent', 'claude')).length, 0);

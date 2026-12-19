@@ -18,7 +18,7 @@ function main(): void {
     if (autoImport && spawnSync(process.execPath, [cli, 'import'], { stdio: 'inherit' }).status !== 0) return;
     const cwd = process.argv[4];
     if (autoSummarize && cwd && isAbsolute(cwd)) {
-      spawnSync(process.execPath, [cli, 'summarize', '--session', sessionId, '--auto-cwd', cwd], { stdio: 'inherit' });
+      spawnSync(process.execPath, [cli, 'summarize', '--session', sessionId, '--auto-cwd', cwd], { cwd, stdio: 'inherit' });
     }
     return;
   }

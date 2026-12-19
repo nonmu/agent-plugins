@@ -41,9 +41,9 @@ function fixture() {
     execFileSync(process.execPath, [join(import.meta.dirname, '../session-end.ts'), '--worker', id, cwd],
       { env: { ...env, ...settings } });
   }
-  function cli(...args: string[]) {
+  function cli(cwd: string, ...args: string[]) {
     return JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, '../recall.ts'), ...args, '--json'],
-      { env, encoding: 'utf8' }));
+      { cwd, env, encoding: 'utf8' }));
   }
   const count = () => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0;
   return { allow, checkout, seed, end, cli, count };
@@ -56,18 +56,18 @@ describe('automatic summary policy', () => {
     seed('one', cwd);
     seed('two', cwd);
     end('one', cwd);
-    assert.equal(cli('stats').messages.total, 10);
+    assert.equal(cli(cwd, 'stats').messages.total, 10);
     allow('widget\nacme/*\nacme/widget-extra\nother/widget\n');
     end('one', cwd);
     assert.equal(count(), 0);
     allow('other/project\n ACME/Widget \r\n');
     end('one', cwd, { RECALL_AUTO_IMPORT: '0' });
     assert.equal(count(), 1);
-    assert.equal(cli('stats').summaries.sessions, 1);
+    assert.equal(cli(cwd, 'stats').summaries.sessions, 1);
     allow('');
     end('two', cwd);
     assert.equal(count(), 1);
-    assert.equal(cli('summarize', '--session', 'two').summarized, 1);
+    assert.equal(cli(cwd, 'summarize', '--session', 'two').summarized, 1);
   });
 
   it('accepts all Git repos only by explicit opt-in and still rejects mixed or unknown sessions', () => {

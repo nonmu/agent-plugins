@@ -128,7 +128,7 @@ function sessionStats(db: DatabaseSync, sessionId?: string): SessionStats[] {
     .all(...EDIT_TOOLS, ...(sessionId !== undefined ? [sessionId] : [])) as SessionStats[];
 }
 
-function buildInput(db: DatabaseSync, sessionId: string): SummaryInput & { messageCount: number } {
+function buildInput(db: DatabaseSync, sessionId: string): (SummaryInput & { messageCount: number }) | undefined {
   const session = db
     .prepare(
       `SELECT COALESCE(s.custom_title, s.ai_title) AS title, l.repo
@@ -136,6 +136,7 @@ function buildInput(db: DatabaseSync, sessionId: string): SummaryInput & { messa
        WHERE s.session_id = ?`,
     )
     .get(sessionId) as { title: string | null; repo: string | null };
+  if (!session) return;
   const rows = db
     .prepare(
       `SELECT role, tool_name, text FROM messages
@@ -158,10 +159,10 @@ function buildInput(db: DatabaseSync, sessionId: string): SummaryInput & { messa
   };
 }
 
-function automaticInput(db: DatabaseSync, id: string, cwd: string) {
+function scopedInput(db: DatabaseSync, id: string, cwd?: string) {
   db.exec('BEGIN');
   try {
-    if (canAutoSummarize(db, id, cwd)) return buildInput(db, id);
+    if (cwd === undefined || canAutoSummarize(db, id, cwd)) return buildInput(db, id);
   } finally {
     db.exec('ROLLBACK');
   }
@@ -215,7 +216,7 @@ export async function summarizeSessions(
 
   for (const id of targets) {
     try {
-      const prepared = autoCwd === undefined ? buildInput(db, id) : automaticInput(db, id, autoCwd);
+      const prepared = scopedInput(db, id, autoCwd);
       if (!prepared) continue;
       const { messageCount, ...input } = prepared;
       const output = await summarizer(input);

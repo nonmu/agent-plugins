@@ -1,5 +1,4 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { statSync } from 'node:fs';
 import { getSummary } from './knowledge.ts';
 import { escapeLike, repoFilter } from './search.ts';
 
@@ -111,11 +110,9 @@ export type Stats = {
   issue_refs: number;
   repos: number;
   summaries: { sessions: number; decisions: number; cost_usd: number };
-  files: { imported: number; source_bytes: number; bad_lines: number; last_import: string | null };
-  db_bytes: number;
 };
 
-export function getStats(db: DatabaseSync, dbPath: string): Stats {
+export function getStats(db: DatabaseSync): Stats {
   const one = <T>(sql: string) => db.prepare(sql).get() as T;
   const count = (sql: string) => one<{ n: number }>(sql).n;
   const messages = one<Stats['messages']>(`
@@ -124,34 +121,18 @@ export function getStats(db: DatabaseSync, dbPath: string): Stats {
            COALESCE(SUM(role = 'assistant' AND tool_name IS NULL), 0) AS assistant,
            COALESCE(SUM(tool_name IS NOT NULL), 0) AS tool,
            COALESCE(SUM(agent_id IS NOT NULL), 0) AS subagent
-    FROM messages`);
-  const files = one<Stats['files']>(`
-    SELECT COUNT(*) AS imported,
-           COALESCE(SUM(size), 0) AS source_bytes,
-           COALESCE(SUM(bad_lines), 0) AS bad_lines,
-           MAX(imported_at) AS last_import
-    FROM imported_files`);
+    FROM messages JOIN sessions USING (session_id)`);
   return {
     schema_version: one<{ user_version: number }>('PRAGMA user_version').user_version,
     sessions: count('SELECT COUNT(*) AS n FROM sessions WHERE message_count > 0'),
     messages: { ...messages },
-    pr_links: count('SELECT COUNT(*) AS n FROM pr_links'),
-    issue_refs: count('SELECT COUNT(*) AS n FROM issue_refs'),
-    repos: count('SELECT COUNT(DISTINCT repo) AS n FROM locations'),
+    pr_links: count('SELECT COUNT(*) AS n FROM pr_links JOIN sessions USING (session_id)'),
+    issue_refs: count('SELECT COUNT(*) AS n FROM issue_refs JOIN sessions USING (session_id)'),
+    repos: count('SELECT COUNT(DISTINCT repo) AS n FROM locations WHERE id IN (SELECT id FROM allowed_locations)'),
     summaries: {
-      sessions: count('SELECT COUNT(*) AS n FROM session_summaries'),
-      decisions: count('SELECT COUNT(*) AS n FROM decisions'),
-      cost_usd: one<{ n: number }>('SELECT COALESCE(SUM(cost_usd), 0) AS n FROM session_summaries').n,
+      sessions: count('SELECT COUNT(*) AS n FROM session_summaries JOIN sessions USING (session_id)'),
+      decisions: count('SELECT COUNT(*) AS n FROM decisions JOIN sessions USING (session_id)'),
+      cost_usd: one<{ n: number }>('SELECT COALESCE(SUM(cost_usd), 0) AS n FROM session_summaries JOIN sessions USING (session_id)').n,
     },
-    files: { ...files },
-    db_bytes: fileBytes(dbPath) + fileBytes(`${dbPath}-wal`),
   };
-}
-
-function fileBytes(path: string): number {
-  try {
-    return statSync(path).size;
-  } catch {
-    return 0;
-  }
 }

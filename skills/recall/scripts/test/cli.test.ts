@@ -1,25 +1,39 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { MIGRATIONS } from '../src/db.ts';
-import { setup, tempDir, writeJsonl, user, assistant, text, toolUse } from './helpers.ts';
+import { setup as setupDb, tempDir, writeJsonl as appendLog, user, assistant, text, toolUse } from './helpers.ts';
 
 const bin = fileURLToPath(new URL('../recall.ts', import.meta.url));
 const run = promisify(execFile);
 
+function setup() {
+  const paths = setupDb();
+  const root = dirname(paths.projects);
+  execFileSync('git', ['init', '-q', root]);
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/widget.git'], { cwd: root });
+  return paths;
+}
+
+function writeJsonl(projects: string, path: string, lines: object[]) {
+  return appendLog(projects, path, lines.map(line => ({ ...line, cwd: dirname(projects) })));
+}
+
 async function recall(dbPath: string, projects: string, ...args: string[]) {
   return run(process.execPath, [bin, ...args], {
-    env: { ...process.env, RECALL_DB: dbPath, CLAUDE_CONFIG_DIR: dirname(projects), CODEX_HOME: join(dirname(projects), 'no-codex') },
+    cwd: dirname(projects),
+    env: { ...process.env, HOME: dirname(projects), RECALL_DB: dbPath, CLAUDE_CONFIG_DIR: dirname(projects), CODEX_HOME: join(dirname(projects), 'no-codex') },
   });
 }
 
 async function recallWith(extraEnv: object, dbPath: string, projects: string, ...args: string[]) {
   return run(process.execPath, [bin, ...args], {
-    env: { ...process.env, RECALL_DB: dbPath, CLAUDE_CONFIG_DIR: dirname(projects), CODEX_HOME: join(dirname(projects), 'no-codex'), ...extraEnv },
+    cwd: dirname(projects),
+    env: { ...process.env, HOME: dirname(projects), RECALL_DB: dbPath, CLAUDE_CONFIG_DIR: dirname(projects), CODEX_HOME: join(dirname(projects), 'no-codex'), ...extraEnv },
   });
 }
 
@@ -100,15 +114,15 @@ describe('CLI', () => {
     await assert.rejects(recall(dbPath, projects, 'show', 'nope'), { code: 1 });
   });
 
-  it('stats reports counts and sizes', async () => {
+  it('stats reports scoped counts and omits global file sizes', async () => {
     const { projects, dbPath } = await seeded();
     const stats = JSON.parse((await recall(dbPath, projects, 'stats', '--json')).stdout);
     assert.equal(stats.schema_version, MIGRATIONS.length);
     assert.equal(stats.messages.total, 3);
     assert.equal(stats.messages.subagent, 1);
     assert.equal(stats.pr_links, 1);
-    assert.ok(stats.db_bytes > 0);
-    assert.ok(stats.files.source_bytes > 0);
+    assert.equal(stats.db_bytes, undefined);
+    assert.equal(stats.files, undefined);
   });
 
   it('summarize uses the configured command, feeds search and show, and skips on rerun', async () => {

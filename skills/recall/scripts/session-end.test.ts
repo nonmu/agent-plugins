@@ -21,7 +21,7 @@ function sandbox({ delay = 0, exitCode = 0 } = {}) {
     console.log('output of', process.argv[2]);
     process.exitCode = ${exitCode};
   `);
-  function run(env: Record<string, string>, input = '{"session_id":"abc-123","cwd":"/workspace"}', entry = hook) {
+  function run(env: Record<string, string>, input = '{"session_id":"abc-123","cwd":"/"}', entry = hook) {
     const result = spawnSync(process.execPath, [entry], {
       input, encoding: 'utf8', timeout: 10_000,
       env: { HOME: dir, PATH: dir, RECALL_HOOK_LOG: log, ...env },
@@ -56,7 +56,7 @@ describe('session-end hook', () => {
     const { log, run, recorded } = sandbox();
     run(both);
     await waitFor(() => readFileSync(log, 'utf8').includes('output of summarize'));
-    assert.deepEqual(recorded(), [['import'], ['summarize', '--session', 'abc-123', '--auto-cwd', '/workspace']]);
+    assert.deepEqual(recorded(), [['import'], ['summarize', '--session', 'abc-123', '--auto-cwd', '/']]);
     assert.match(readFileSync(log, 'utf8'), /abc-123/);
   });
 
@@ -74,7 +74,7 @@ describe('session-end hook', () => {
   it('runs only the selected step', async () => {
     for (const [env, expected] of [
       [{ RECALL_AUTO_IMPORT: '1' }, ['import']],
-      [{ RECALL_AUTO_SUMMARIZE: '1' }, ['summarize', '--session', 'abc-123', '--auto-cwd', '/workspace']],
+      [{ RECALL_AUTO_SUMMARIZE: '1' }, ['summarize', '--session', 'abc-123', '--auto-cwd', '/']],
     ] as const) {
       const { run, recorded } = sandbox();
       run(env);
@@ -114,9 +114,9 @@ describe('session-end hook', () => {
     const { dir, run, recorded } = sandbox();
     const marker = join(dir, 'pwned');
     const id = 'x"; touch ' + marker + '; "';
-    run(both, JSON.stringify({ session_id: id, cwd: '/workspace' }));
+    run(both, JSON.stringify({ session_id: id, cwd: '/' }));
     await waitFor(() => recorded().length === 2);
-    assert.deepEqual(recorded()[1], ['summarize', '--session', id, '--auto-cwd', '/workspace']);
+    assert.deepEqual(recorded()[1], ['summarize', '--session', id, '--auto-cwd', '/']);
     assert.equal(existsSync(marker), false);
   });
 
